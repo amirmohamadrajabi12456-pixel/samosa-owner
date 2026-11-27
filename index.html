@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>پنل مالک سمبوسه‌خونه</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lalezar&family=Vazirmatn:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <span class="brand">سمبوسه‌خونه</span>
+  </header>
+
+  <main>
+    <div class="section-head" style="margin-top:28px">
+      <span class="eyebrow">پنل خصوصی</span>
+      <h2>مدیریت سفارش‌ها</h2>
+      <span class="muted">سفارش‌هایی که مشتری‌ها در واتساپ، تلگرام یا ایتا برایت می‌فرستند را اینجا اضافه کن و وضعیتشان را پیگیری کن.</span>
+    </div>
+
+    <section class="panel" aria-labelledby="add-h">
+      <h3 id="add-h">افزودن سفارش دریافتی</h3>
+      <label class="f" for="paste">متن سفارش را از چت کپی کن و اینجا بچسبان
+        <textarea class="t paste" id="paste" placeholder="سفارش جدید - سمبوسه‌خونه&#10;کد: S-AB12C&#10;نام: ..."></textarea>
+      </label>
+      <div class="submit-row"><button class="btn" id="addBtn" type="button">افزودن به لیست</button></div>
+      <div id="addMsg" role="status" aria-live="polite"></div>
+    </section>
+
+    <div id="stats"></div>
+    <div id="list"></div>
+
+    <details class="backup">
+      <summary>پشتیبان‌گیری و بازیابی</summary>
+      <p class="muted" style="font-size:.9rem">لیست سفارش‌ها فقط در همین مرورگر ذخیره می‌شود. اگر مرورگر را پاک کردی یا از گوشی دیگری وارد شدی، لیست نمایش داده نمی‌شود. برای انتقال، پشتیبان را کپی کن و در دستگاه جدید بازیابی کن.</p>
+      <div class="row-actions"><button type="button" class="btn ghost small" id="bkCopy">کپی پشتیبان</button></div>
+      <label class="f" for="bkText">بازیابی از پشتیبان
+        <textarea class="t" id="bkText" dir="ltr" placeholder="پشتیبان را اینجا بچسبان"></textarea>
+      </label>
+      <div class="row-actions"><button type="button" class="btn ghost small" id="bkRestore">بازیابی</button></div>
+      <div id="bkMsg" role="status"></div>
+    </details>
+  </main>
+  <footer>همه‌ی اطلاعات در مرورگر خودت می‌ماند و جایی ارسال نمی‌شود.</footer>
+</div>
+
+<script>
+(function(){
+"use strict";
+var PRICE={samosa:60000,sauce:10000};
+var STATUSES=["سفارش جدید","در حال آماده‌سازی","ارسال شده","تکمیل شده","رد شده"];
+var KEY="samosa.owner.orders.v1";
+var $=function(id){return document.getElementById(id)};
+var fa=new Intl.NumberFormat("fa-IR");
+var money=function(n){return fa.format(n)+" تومان"};
+var esc=function(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})};
+var toEn=function(s){return String(s).replace(/[۰-۹]/g,function(d){return d.charCodeAt(0)-1776}).replace(/[٠-٩]/g,function(d){return d.charCodeAt(0)-1632})};
+var cost=function(o){return o.samosa*PRICE.samosa+o.sauceQty*PRICE.sauce};
+
+var orders=[],filter="all",storageOk=true;
+function load(){try{var v=JSON.parse(localStorage.getItem(KEY)||"[]");orders=Array.isArray(v)?v:[]}catch(e){orders=[];storageOk=false}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(orders));return true}catch(e){storageOk=false;return false}}
+
+function parse(raw){
+  var t=toEn(raw);
+  var g=function(re){var m=t.match(re);return m?m[1].trim():""};
+  var o={
+    id:"",code:g(/کد:\s*(S-[A-Za-z0-9]+)/).toUpperCase(),
+    name:g(/نام:\s*(.+)/),phone:g(/موبایل:\s*(09\d{9})/),address:g(/آدرس:\s*(.+)/),
+    samosa:parseInt(g(/سمبوسه:\s*(\d+)/),10)||0,sauce:"",sauceQty:0,
+    status:STATUSES[0],createdAt:Date.now()
+  };
+  var s=t.match(/(?:^|\n)\s*سس\s+([^\s:]+)\s*:\s*(\d+)/);
+  if(s){o.sauce=s[1];o.sauceQty=parseInt(s[2],10)||0}
+  if(!o.name||!o.phone||!o.address||o.samosa<1)return null;
+  o.samosa=Math.min(o.samosa,200);o.sauceQty=Math.min(o.sauceQty,200);
+  o.id=o.code||("M-"+Date.now().toString(36));
+  return o;
+}
+function showMsg(id,kind,text){$(id).innerHTML='<div class="msg '+kind+'">'+esc(text)+'</div>'}
+
+$("addBtn").addEventListener("click",function(){
+  var o=parse($("paste").value);
+  if(!o){showMsg("addMsg","err","متن سفارش شناخته نشد. متنی را بچسبان که از صفحه‌ی مشتری فرستاده شده و شامل نام، موبایل، آدرس و تعداد سمبوسه باشد.");return}
+  if(orders.some(function(x){return x.id===o.id})){showMsg("addMsg","err","این سفارش ("+o.id+") قبلاً در لیست هست.");return}
+  orders.unshift(o);
+  if(!save())showMsg("addMsg","err","ذخیره در مرورگر انجام نشد (مثلاً حالت خصوصی). سفارش فقط تا بستن صفحه می‌ماند.");
+  else showMsg("addMsg","ok","سفارش "+o.id+" اضافه شد.");
+  $("paste").value="";render();
+});
+
+function copyText(text,btn){
+  var done=function(ok){if(btn){var t=btn.getAttribute("data-t")||btn.textContent;btn.setAttribute("data-t",t);btn.textContent=ok?"کپی شد ✓":"متن را انتخاب و کپی کنید";setTimeout(function(){btn.textContent=t},2000)}};
+  try{navigator.clipboard.writeText(text).then(function(){done(true)},function(){done(false)})}catch(e){done(false)}
+}
+function textOf(o){
+  return ["کد: "+o.id,"نام: "+o.name,"موبایل: "+o.phone,"آدرس: "+o.address,"سمبوسه: "+o.samosa+(o.sauceQty?"\nسس "+o.sauce+": "+o.sauceQty:""),"مبلغ کل: "+cost(o).toLocaleString("en-US")+" تومان"].join("\n");
+}
+
+function render(){
+  var live=orders.filter(function(o){return o.status!=="رد شده"});
+  var fresh=orders.filter(function(o){return o.status===STATUSES[0]}).length;
+  var revenue=live.reduce(function(s,o){return s+cost(o)},0);
+  var samosas=live.reduce(function(s,o){return s+o.samosa},0);
+  $("stats").innerHTML=
+    '<div class="stats">'+
+    '<div class="stat"><span>کل سفارش‌ها</span><b>'+fa.format(orders.length)+'</b></div>'+
+    '<div class="stat"><span>سفارش جدید</span><b>'+fa.format(fresh)+'</b></div>'+
+    '<div class="stat"><span>تعداد سمبوسه</span><b>'+fa.format(samosas)+'</b></div>'+
+    '<div class="stat"><span>مجموع فروش (بدون ردشده‌ها)</span><b>'+money(revenue)+'</b></div></div>';
+  var chips=["all"].concat(STATUSES).map(function(s){
+    return '<button type="button" class="chip" data-filter="'+esc(s)+'" aria-pressed="'+(filter===s)+'">'+(s==="all"?"همه":esc(s))+'</button>';
+  }).join("");
+  var shown=orders.filter(function(o){return filter==="all"||o.status===filter});
+  var cards=shown.map(function(o){
+    return '<article class="ocard"><div class="row"><span class="code">'+esc(o.id)+'</span><span class="pill" data-s="'+esc(o.status)+'">'+esc(o.status)+'</span></div>'+
+      '<div class="muted" style="font-size:.85rem">'+esc(new Date(o.createdAt).toLocaleString("fa-IR"))+'</div>'+
+      '<div class="who">'+esc(o.name)+'</div>'+
+      '<div><span class="phone">'+esc(o.phone)+'</span></div>'+
+      '<div class="addr">'+esc(o.address)+'</div>'+
+      '<div class="sum"><span>'+fa.format(o.samosa)+' سمبوسه'+(o.sauceQty?' · '+fa.format(o.sauceQty)+' سس '+esc(o.sauce):'')+'</span><b class="num">'+money(cost(o))+'</b></div>'+
+      '<div class="acts"><select data-status="'+esc(o.id)+'" aria-label="وضعیت سفارش '+esc(o.id)+'">'+
+        STATUSES.map(function(s){return '<option'+(s===o.status?' selected':'')+'>'+esc(s)+'</option>'}).join("")+
+      '</select><button type="button" class="btn ghost small" data-copy="'+esc(o.id)+'">کپی</button>'+
+      '<button type="button" class="btn ghost small" data-del="'+esc(o.id)+'">حذف</button></div></article>';
+  }).join("");
+  $("list").innerHTML='<div class="chips" role="group" aria-label="فیلتر وضعیت" style="margin-top:20px">'+chips+'</div>'+
+    (shown.length?'<div class="orders owner-orders">'+cards+'</div>':
+     '<div class="empty">'+(orders.length?'سفارشی با این وضعیت نیست.':'هنوز سفارشی اضافه نشده. وقتی مشتری سفارش فرستاد، متنش را در کادر بالا بچسبان.')+'</div>')+
+    (storageOk?'':'<div class="msg err">ذخیره‌سازی مرورگر در دسترس نیست؛ سفارش‌ها بعد از بستن صفحه از بین می‌روند.</div>');
+}
+var armed=null;
+$("list").addEventListener("click",function(e){
+  var f=e.target.closest("[data-filter]");
+  if(f){filter=f.getAttribute("data-filter");render();return}
+  var c=e.target.closest("[data-copy]");
+  if(c){var o=orders.filter(function(x){return x.id===c.getAttribute("data-copy")})[0];if(o)copyText(textOf(o),c);return}
+  var d=e.target.closest("[data-del]");
+  if(d){
+    var id=d.getAttribute("data-del");
+    if(armed===id){orders=orders.filter(function(x){return x.id!==id});armed=null;save();render()}
+    else{armed=id;d.textContent="مطمئنی؟";setTimeout(function(){if(armed===id){armed=null;if(d.isConnected)d.textContent="حذف"}},3000)}
+  }
+});
+$("list").addEventListener("change",function(e){
+  var sel=e.target.closest("[data-status]");
+  if(!sel)return;
+  var id=sel.getAttribute("data-status");
+  orders.forEach(function(o){if(o.id===id)o.status=sel.value});
+  save();render();
+});
+
+$("bkCopy").addEventListener("click",function(){copyText(JSON.stringify(orders),this)});
+$("bkRestore").addEventListener("click",function(){
+  try{
+    var v=JSON.parse($("bkText").value);
+    if(!Array.isArray(v))throw 0;
+    var ok=v.filter(function(o){return o&&typeof o.id==="string"&&typeof o.name==="string"&&o.samosa>=1&&STATUSES.indexOf(o.status)>-1});
+    var have={};orders.forEach(function(o){have[o.id]=1});
+    var added=0;ok.forEach(function(o){if(!have[o.id]){orders.push({id:o.id,code:o.code||"",name:o.name,phone:String(o.phone||""),address:String(o.address||""),samosa:Math.min(+o.samosa,200),sauce:String(o.sauce||""),sauceQty:Math.min(+o.sauceQty||0,200),status:o.status,createdAt:+o.createdAt||Date.now()});added++}});
+    orders.sort(function(a,b){return b.createdAt-a.createdAt});
+    save();render();showMsg("bkMsg","ok",fa.format(added)+" سفارش بازیابی شد.");$("bkText").value="";
+  }catch(e){showMsg("bkMsg","err","پشتیبان معتبر نیست.")}
+});
+
+load();render();
+})();
+</script>
+</body>
+</html>
